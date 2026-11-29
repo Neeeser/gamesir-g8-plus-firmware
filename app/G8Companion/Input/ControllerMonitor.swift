@@ -2,18 +2,6 @@ import Foundation
 import GameController
 import Observation
 
-/// Input names the app knows how to place. Strings match Apple's GCInput names.
-enum InputName {
-    static let face = ["Button A", "Button B", "Button X", "Button Y"]
-    static let shoulders = ["Left Shoulder", "Right Shoulder", "Left Trigger", "Right Trigger"]
-    static let sticks = ["Left Thumbstick Button", "Right Thumbstick Button"]
-    static let system = ["Button Menu", "Button Options", "Button Home", "Button Share"]
-    static let paddles = ["Paddle 1", "Paddle 2", "Paddle 3", "Paddle 4"]
-    static let dpad = ["Direction Pad Up", "Direction Pad Down", "Direction Pad Left", "Direction Pad Right"]
-    static let ordered = face + shoulders + sticks + system + paddles + dpad
-    static let known = Set(ordered)
-}
-
 /// One timing recording: the timestamps of every input state the framework delivered.
 struct Recording {
     var started = Date()
@@ -218,14 +206,10 @@ final class ControllerMonitor {
     // MARK: - Names
 
     static func name(of element: any GCPhysicalInputElement) -> String {
-        let aliases = element.aliases
-        if let known = aliases.first(where: { InputName.known.contains($0) }) { return known }
-        for special in ["Left Thumbstick", "Right Thumbstick", "Direction Pad"] where aliases.contains(special) { return special }
-        // Some controllers name a stick "Left Thumbstick X Axis" style or with extra words; match by containing the name.
-        for special in ["Left Thumbstick", "Right Thumbstick"] where aliases.contains(where: { $0.hasPrefix(special) && !$0.contains("Button") }) {
-            return special
+        if element is any GCDirectionPadElement {
+            return InputNaming.padName(aliases: element.aliases, localizedName: element.localizedName)
         }
-        return element.localizedName ?? aliases.sorted().first ?? "?"
+        return InputNaming.buttonName(aliases: element.aliases, localizedName: element.localizedName)
     }
 
     /// Inputs the controller exposes. Read from the classic profile, which lists every element for every

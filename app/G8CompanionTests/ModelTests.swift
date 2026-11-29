@@ -119,3 +119,17 @@ final class StickReleaseTests: XCTestCase {
         XCTAssertEqual(r.medianMs ?? 0, 50, accuracy: 1e-9)
     }
 }
+
+final class InputNamingTests: XCTestCase {
+    // Names iOS 27.2 gave the G8 Plus in Bluetooth Xbox mode (logged by the app on an iPhone).
+    func testStickPadIsTheStickNotItsClick() {
+        XCTAssertEqual(InputNaming.padName(aliases: ["Left Thumbstick", "Left Thumbstick Button"], localizedName: nil), "Left Thumbstick")
+        XCTAssertEqual(InputNaming.padName(aliases: ["Right Thumbstick", "Right Thumbstick Button"], localizedName: nil), "Right Thumbstick")
+        XCTAssertEqual(InputNaming.padName(aliases: ["Direction Pad"], localizedName: nil), "Direction Pad")
+    }
+
+    func testStickButtonIsTheClick() {
+        XCTAssertEqual(InputNaming.buttonName(aliases: ["Left Thumbstick", "Left Thumbstick Button"], localizedName: nil), "Left Thumbstick Button")
+        XCTAssertEqual(InputNaming.buttonName(aliases: ["Button A"], localizedName: "A"), "Button A")
+    }
+}
