@@ -1,4 +1,4 @@
-# The motor that runs on battery also plays the other motor's value, firmware 2.20. NOT tested on hardware.
+# Both rumble outputs play the stronger of the two motor values, firmware 2.20. NOT tested on hardware.
 # Offsets are plain-image file offsets (runtime address = offset + 0x1E00000).
 #
 # Two motor outputs, both fed from the drive loop 0x1E16384 that every mode shares (Bluetooth Xbox, Bluetooth
@@ -6,32 +6,37 @@
 #   b[57] -> duty -> PWM 0x1E19C4C(1, 1, duty, 18), MCPWM timer 1 on pin 18, updated every 8 ms loop.
 #   b[56] -> duty -> b[62] -> byte 4 of the 12-byte "55 AA 09" packet at 0x1E164A6, sent to a second chip about
 #            every 26 loops. Byte 10 of that packet is the USB power bit (0x1E5044 bit 5).
-# Hardware: Right Handle needs USB power and Left Handle works on battery, so the motor that runs on battery is
-# the pin 18 one and Right Handle reaches it through b[56] (inferred from the results; the firmware does not say
-# which grip each output drives). This edit makes the pin 18 duty come from max(b[57], b[56]); the packet output
-# keeps b[56]. It applies in all modes and on any power source. The right strength setting b[59] scales the pin 18
-# output as before. b[56] and b[57] in RAM keep the host values.
-# Earlier versions used smax for the max; on this chip that silenced the pin 18 motor on hardware, so this version
-# uses only a compare-and-move whose exact encodings appear in the stock image.
+# On battery a single host value has not reliably made a motor run, while both values at 100 ran both motors.
+# Which output drives which grip, and whether one output acts as a power enable for the other, is not known from
+# the firmware. This edit feeds max(b[57], b[56]) to both outputs, so either value alone drives both, at the
+# stronger level. It applies in all modes and on any power source, so on USB power both motors also play the
+# combined value. Strength settings b[58] (packet) and b[59] (pin 18) still scale each output. b[56] and b[57] in
+# RAM keep the host values.
+# No smax: on this chip smax silenced the pin 18 motor on hardware. Every instruction below either is stock, or
+# has exactly the same bytes somewhere in the stock image (cited), or differs from a stock form only in a register
+# or count field (noted).
 #
 # One rewrite of 0x1E16384..0x1E163E5 (98 bytes, same length). Built by work/rumble/build_mix.py.
 # Timer 252 block:
 #   0x1E16388 "if (r0 == 0) {" then 2, else 2 (30e80060) becomes then 1, else 2 (30e80020), and "r0 = 0" is dropped:
-#   the then-part runs only when r0 is 0, so "b[r14+56] = r0" still stores 0. Shape then 1, else 2 occurs 15 times
-#   in stock (for example b2e88020 at 0x1E0A70E). This block is the same as in the flashed final build.
+#   the then-part runs only when r0 is 0, so "b[r14+56] = r0" still stores 0. Same opener with the count field
+#   changed; shape then 1, else 2 occurs 15 times in stock (for example b2e88020 at 0x1E0A70E).
 # Timer 254 block, 0x1E16396..0x1E163AB:
 #   "if (r0 != 0) {" then 2, else 1 (b0e80050, the stock bytes at 0x1E13F42): then "r0 += -1; h[r14+254] = r0",
 #   else "b[r14+57] = r0" (52eee903, as at 0x1E16022; r0 is 0 there). Then "r3 = b[r14+57] (u)" (50eee933) runs
-#   after the block, giving b[57] or the 0 just stored, which is what the stock then/else pair put in r3.
-#   The stock else "r3 = 0" is no longer needed.
-# Minimum duty 0x1E163AC..0x1E163B5 and "r4 = b[r14+56] (u)" at 0x1E163B6: unchanged, moved up 4.
-# New at 0x1E163BA: "if (r3 <= r4) {" (93ec0004, the stock bytes at 0x1E49B24; unsigned, values are 0..255),
-#   then "r3 = r4" (4316, as at 0x1E05BBE). r3 then holds max(b[57], b[56]) and feeds only the pin 18 duty
-#   (0x1E163EE onward); r4 still holds b[56] alone for the packet duty.
-# 0x1E163C0 "r1_r0 = 0", then "if (r4 == 0) goto 42" (0455) lands on 0x1E163EE as the stock "goto 44" did.
-# 0x1E163C4..0x1E163DB: stock 0x1E163C2..0x1E163D9 moved down 2; "if (r6 > 24) goto 14" moves with its target.
-# 0x1E163DC "if ((r5 & 0xFF) == 0) goto 12" (60ffff500600) lands on 0x1E163EE as the stock "goto 14" did.
+#   after the block, giving b[57] or the 0 just stored. The stock else "r3 = 0" is no longer needed.
+# Minimum duty 0x1E163AC..0x1E163B5 and "r4 = b[r14+56] (u)" at 0x1E163B6: stock, moved up 4.
+# 0x1E163BA "if (r3 <= r4) {" (93ec0004, as at 0x1E49B24; unsigned, values are 0..255), then "r3 = r4" (4316, as
+#   at 0x1E05BBE). r3 now holds max(b[57], b[56]).
+# 0x1E163C0 "r1_r0 = 0" (stock), then "if (r3 == 0) goto 42" (0355, as at 0x1E215A8; was "if (r4 == 0) goto 44"),
+#   landing on 0x1E163EE.
+# 0x1E163C4 "r1 = b[r14+58] (u)" (stock), 0x1E163C8 "r1 *= r3" (311b, as at 0x1E02F4A; was "r1 *= r4"): the
+#   packet duty is worked out from the max. The packet math only writes r1, r4, r5, r6, so r3 reaches the pin 18
+#   math at 0x1E163EE unchanged, as b[57] did in stock.
+# 0x1E163CA..0x1E163DB: stock 0x1E163C8..0x1E163D9 moved down 2; "if (r6 > 24) goto 14" moves with its target.
+# 0x1E163DC "if ((r5 & 0xFF) == 0) goto 12" (60ffff500600; stock has 60ffff100600 at 0x1E1641C, same form with r1)
+#   lands on 0x1E163EE as the stock "goto 14" did.
 # 0x1E163E2 "r1 = r2 ^ 0xFF" ends at 0x1E163E6; the stock "r5 = r5.b0" there is dropped: r5 is 255 on the
 #   saturated path and r1/100 with r1 < 25600 on the other, so it is already a byte.
 # The only branch into 0x1E16384..0x1E163EE from outside is to 0x1E16384 itself.
-16384:50edec0f30e8002052eee803f83f50eded0f50edee0fb0e80050f83f50edef0f52eee90350eee93350eee70352300041522650eee84393ec000443168014045550eeea13411b96aa7c3f7d3f06fc07305d24f4e11055412060ffff50060051e1ff20
+16384:50edec0f30e8002052eee803f83f50eded0f50edee0fb0e80050f83f50edef0f52eee90350eee93350eee70352300041522650eee84393ec000443168014035550eeea13311b96aa7c3f7d3f06fc07305d24f4e11055412060ffff50060051e1ff20
