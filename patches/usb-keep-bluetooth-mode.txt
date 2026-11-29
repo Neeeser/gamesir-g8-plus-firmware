@@ -1,4 +1,4 @@
-# Keep the Bluetooth gamepad type when the controller hands over from USB to Bluetooth, firmware 2.20.
+# Keep the Bluetooth gamepad type through USB use (handover to Bluetooth and Switch-mode USB traffic), firmware 2.20.
 # NOT tested on hardware.
 # Offsets are plain-image file offsets (runtime address = offset + 0x1E00000).
 #
@@ -16,9 +16,22 @@
 # reaches bond slot 0 through the power-on resave (0x1E13E5C) or the connect save (0x1E0BC16), and the next
 # power-on starts in Switch mode (red) instead of Xbox (green).
 #
-# Fix: store a type only in USB mode 7, where stock stores 8, and leave the current type alone in every
-# other mode. Mode 7 behaves exactly as stock. The counter, the handover and everything else in the block run
-# unchanged.
+# Two Switch-mode USB paths also change the type while the controller is wired in Switch identity (USB mode 1,
+# red), which is how every USB session starts until the host is recognized as a PC. Any host that drives the
+# Switch Pro controller protocol (a Switch, an iPhone, a Mac) reaches them:
+#   W1: every Switch output report 0x01 sets b[0x42E0+0] = 3 (0x1E18FC0..0x1E18FC2). Unplugging in mode 1
+#       stores the RAM type in the retained record and resets (0x1E19144), and boot reloads it (0x1E093D6).
+#   W2: Switch subcommand 2 (device info) with Bluetooth off and a saved Switch bond (flag b[0x6B00+1172])
+#       loads the Switch bond into the host globals (0x1E0C8D2) and saves it as slot 0, type 3, through event
+#       0x400007 (0x1E0C8EC -> 0x1E0C5A6), unless slot 0 is already type 3.
+#
+# Fix: the handover stores a type only in USB mode 7, where stock stores 8; W1 and W2 no longer run. Explicit
+# pairings over USB still save their type: Switch subcommand 1 (0x1E0C7A8), DualShock 4 feature 0x13
+# (0x1E002FC) and PS3 feature 0xF5 (0x1E191EE). The counter, the handover, the Switch protocol replies and the
+# rumble decoder run unchanged.
+#
+# Side effect: docking with a Switch console that is already paired no longer switches the Bluetooth type to
+# Switch by itself; pick Switch mode with its combo, or pair the console again over USB.
 #
 # 1) 0x1E1614C "if (r2 != 7) {" with one guarded instruction (b2e80700) becomes "if (r2 == 7) {" with two
 #    guarded instructions (32e80740), so the guard now covers 0x1E16150 and the store at 0x1E16152.
@@ -27,3 +40,11 @@
 #    0x1E001AC "if (r1 != 5) {" b1e80540, which guards a 2-byte and a 4-byte instruction).
 # 2) 0x1E16150 "r1 = 3" (4123) becomes "r1 = 8" (4128), so mode 7 still stores type 8.
 1614c:32e807404128
+# 3) W2: 0x1E0C8B8 "if (r0 != 0) goto 0x1E0C960" (a053, r0 = Bluetooth-on flag) becomes "goto 0x1E0C960"
+#    (2493, same target, unconditional), so subcommand 2 sends its reply and skips the slot 3 load and save.
+#    Short goto: offset/2 = 83 is split as bits 8..5 in the high nibble of the first byte and bits 4..0 in the
+#    second byte, as in 0x1E0C8F0 "goto 0x1E0C960" (1497, offset/2 = 55).
+c8b8:2493
+# 4) W1: 0x1E18FC2 "b[r7+0] = r0" (f840, r7 = 0x42E0, r0 = 3) becomes a NOP (0000, as in
+#    stick-smoothing-off.txt). The next instruction reloads r0, so the "r0 = 3" before it has no effect.
+18fc2:0000
