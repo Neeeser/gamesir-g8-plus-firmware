@@ -48,7 +48,7 @@ enum G8Layout {
     static let bumperTop = 18.0
     static let view = CGPoint(x: 82, y: 48), smallButtonR = 5.5            // View (-) / Menu (+)
     static let leftStick = CGPoint(x: 58, y: 70)
-    static let stickWellR = 19.0, stickCapR = 12.0, stickTravel = 6.0
+    static let stickWellR = 19.0, stickCapR = 11.0, stickTravel = 8.0
     static let dpad = CGPoint(x: 65, y: 122)
     static let dpadHalfSpan = 21.0, dpadArm = 16.0
     static let capturePill = CGRect(x: 52, y: 153, width: 27, height: 12)  // capture dot + M button

@@ -14,13 +14,13 @@ struct MeasureView: View {
         List {
             Section {
                 HStack(alignment: .firstTextBaseline, spacing: 28) {
-                    bigNumber("\(monitor.statesPerSecond)", "updates per second")
+                    bigNumber("\(monitor.statesPerSecond)", "input events per second")
                     bigNumber(String(format: "%.1f", monitor.latencyMs), "ms inside the system")
                 }
                 .padding(.vertical, 6)
                 .listRowBackground(Color.clear)
             } footer: {
-                Text("Updates arrive when something changes, so keep a stick moving to see the full rate. The second number covers only the phone's own handling, from the report arriving to the app reading it; it leaves out the radio and the controller.")
+                Text("Events arrive when something changes, so keep a stick moving. The system can split one report from the controller into several events, so this count runs higher than the controller's report rate. The second number covers only the phone's own handling, from the report arriving to the app reading it.")
             }
 
             Section {
@@ -45,7 +45,7 @@ struct MeasureView: View {
                 }
                 .padding(.vertical, 6)
                 if let t = monitor.lastTiming {
-                    TimingSummaryView(title: "What games see", summary: t, accent: accent)
+                    TimingSummaryView(title: "Input events, as games see them", summary: t, accent: accent)
                         .transition(.opacity)
                 }
                 #if os(macOS)
@@ -143,6 +143,7 @@ struct MeasureView: View {
         var log = model.newLog(.timing, "Time between updates")
         log.timing = t
         log.rawTiming = rawSummary
+        if let times = monitor.lastRecording?.times, let first = times.first { log.stateTimesMs = times.map { ($0 - first) * 1000 } }
         model.save(log)
     }
 }

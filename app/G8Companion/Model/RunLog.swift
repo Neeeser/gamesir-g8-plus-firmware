@@ -18,6 +18,8 @@ struct RunLog: Codable, Identifiable, Equatable {
     var controller: ControllerInfo?
     var timing: TimingSummary?
     var rawTiming: TimingSummary?
+    /// Time of each input state in the recording, in milliseconds from the first one, for offline analysis.
+    var stateTimesMs: [Double]?
     var leftStick: StickAnalyzer?
     var rightStick: StickAnalyzer?
     var leftRelease: StickReleaseTracker?
@@ -36,6 +38,10 @@ struct ControllerInfo: Codable, Equatable {
     var batteryPercent: Int?
     var batteryState: String?
     var inputNames: [String]
+    /// Every element of Apple's live input with all of its names, for checking how the system labels the controller.
+    var elements: [String]? = nil
+    /// Rumble positions the system reports for the controller, such as "Left Handle".
+    var rumbleLocalities: [String]? = nil
 }
 
 /// Reads and writes run logs in one folder.

@@ -14,3 +14,4 @@ config.local.sh
 app/build/
 app/G8Companion.xcodeproj/
 app/screenshots/
+app/logs/

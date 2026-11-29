@@ -61,6 +61,15 @@ struct ControllerDetails: View {
                     Text("Rumble")
                 }
 
+                Section("Rumble positions the system reports") {
+                    let places = monitor.info(c).rumbleLocalities ?? []
+                    Text(places.isEmpty ? "None" : places.joined(separator: ", ")).font(.callout)
+                }
+
+                Section("Every element, with the names the system gives it") {
+                    ForEach(monitor.info(c).elements ?? [], id: \.self) { Text($0).font(.caption.monospaced()) }
+                }
+
                 Section("Inputs the system sees") {
                     Text(monitor.reported.joined(separator: ", "))
                         .font(.callout)

@@ -55,6 +55,7 @@ final class ControllerMonitor {
 
     private(set) var recording: Recording?
     private(set) var lastTiming: TimingSummary?
+    private(set) var lastRecording: Recording?
     /// Called on the main queue with the input name and its event timestamp when any input goes down.
     var onPress: ((String, Double) -> Void)?
     /// Called when a controller disconnects, with the time since its last input.
@@ -132,6 +133,7 @@ final class ControllerMonitor {
     func stopRecording() -> (TimingSummary?, Recording?) {
         let r = recording
         recording = nil
+        lastRecording = r
         lastTiming = r.flatMap { TimingSummary.from(times: $0.times) }
         return (lastTiming, r)
     }
@@ -163,15 +165,18 @@ final class ControllerMonitor {
             if name == "Left Trigger" { leftTrigger = value; leftTriggerAnalyzer.add(value) }
             if name == "Right Trigger" { rightTrigger = value; rightTriggerAnalyzer.add(value) }
         }
+        var sawLeft = false, sawRight = false
         for pad in state.dpads {
             let name = Self.name(of: pad)
             let v = pad.xyAxes.value
             let p = SIMD2(Double(v.x), Double(v.y))
             switch name {
             case "Left Thumbstick":
+                sawLeft = true
                 leftStick = p; leftAnalyzer.add(x: p.x, y: p.y)
                 leftRelease.add(distance: (p.x * p.x + p.y * p.y).squareRoot(), at: t)
             case "Right Thumbstick":
+                sawRight = true
                 rightStick = p; rightAnalyzer.add(x: p.x, y: p.y)
                 rightRelease.add(distance: (p.x * p.x + p.y * p.y).squareRoot(), at: t)
             case "Direction Pad":
@@ -180,6 +185,20 @@ final class ControllerMonitor {
                 if pad.left.isPressed { now.insert("Direction Pad Left") }
                 if pad.right.isPressed { now.insert("Direction Pad Right") }
             default: break
+            }
+        }
+        // Fallback when the live input does not list a stick under a name the app knows: read the classic profile,
+        // which always has both sticks. It holds the latest value rather than this state's, so timing is less exact.
+        if !(sawLeft && sawRight), let pad = current?.extendedGamepad {
+            if !sawLeft {
+                let p = SIMD2(Double(pad.leftThumbstick.xAxis.value), Double(pad.leftThumbstick.yAxis.value))
+                leftStick = p; leftAnalyzer.add(x: p.x, y: p.y)
+                leftRelease.add(distance: (p.x * p.x + p.y * p.y).squareRoot(), at: t)
+            }
+            if !sawRight {
+                let p = SIMD2(Double(pad.rightThumbstick.xAxis.value), Double(pad.rightThumbstick.yAxis.value))
+                rightStick = p; rightAnalyzer.add(x: p.x, y: p.y)
+                rightRelease.add(distance: (p.x * p.x + p.y * p.y).squareRoot(), at: t)
             }
         }
         let wentDown = now.subtracting(pressed)
@@ -202,6 +221,10 @@ final class ControllerMonitor {
         let aliases = element.aliases
         if let known = aliases.first(where: { InputName.known.contains($0) }) { return known }
         for special in ["Left Thumbstick", "Right Thumbstick", "Direction Pad"] where aliases.contains(special) { return special }
+        // Some controllers name a stick "Left Thumbstick X Axis" style or with extra words; match by containing the name.
+        for special in ["Left Thumbstick", "Right Thumbstick"] where aliases.contains(where: { $0.hasPrefix(special) && !$0.contains("Button") }) {
+            return special
+        }
         return element.localizedName ?? aliases.sorted().first ?? "?"
     }
 
@@ -232,7 +255,14 @@ final class ControllerMonitor {
             default: stateText = nil
             }
         }
+        var elements: [String] = []
+        let input = c.input
+        for b in input.buttons { elements.append("button: " + b.aliases.sorted().joined(separator: " | ")) }
+        for d in input.dpads { elements.append("pad: " + d.aliases.sorted().joined(separator: " | ")) }
+        for a in input.axes { elements.append("axis: " + a.aliases.sorted().joined(separator: " | ")) }
+        let places = (c.haptics?.supportedLocalities ?? []).map(\.rawValue).sorted()
         return ControllerInfo(name: c.vendorName ?? "Controller", category: c.productCategory,
-                              batteryPercent: percent, batteryState: stateText, inputNames: reported)
+                              batteryPercent: percent, batteryState: stateText, inputNames: reported,
+                              elements: elements.sorted(), rumbleLocalities: places)
     }
 }
