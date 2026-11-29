@@ -6,24 +6,32 @@
 #   b[57] -> duty -> PWM 0x1E19C4C(1, 1, duty, 18), MCPWM timer 1 on pin 18, updated every 8 ms loop.
 #   b[56] -> duty -> b[62] -> byte 4 of the 12-byte "55 AA 09" packet at 0x1E164A6, sent to a second chip about
 #            every 26 loops. Byte 10 of that packet is the USB power bit (0x1E5044 bit 5).
-# Hardware: Right Handle needs USB power, Left Handle works on battery, and the first version of this file, which
-# put max(b[56], b[57]) on the b[56] packet output, gave nothing for Right Handle on battery. So the motor that
-# runs on battery is the pin 18 one and Right Handle reaches it through b[56] (inferred from those three results;
-# the firmware alone does not say which grip each output drives). This version puts the max on the pin 18 output:
-# pin 18 duty comes from max(b[56], b[57]), the packet output keeps b[56] alone. It applies in all modes and on
-# any power source; on USB power the motor that also runs on battery buzzes at the larger of the two values.
-# The right strength setting b[59] scales the pin 18 output as before. b[56] and b[57] in RAM are unchanged.
+# Hardware: Right Handle needs USB power and Left Handle works on battery, so the motor that runs on battery is
+# the pin 18 one and Right Handle reaches it through b[56] (inferred from the results; the firmware does not say
+# which grip each output drives). This edit makes the pin 18 duty come from max(b[57], b[56]); the packet output
+# keeps b[56]. It applies in all modes and on any power source. The right strength setting b[59] scales the pin 18
+# output as before. b[56] and b[57] in RAM keep the host values.
+# Earlier versions used smax for the max; on this chip that silenced the pin 18 motor on hardware, so this version
+# uses only a compare-and-move whose exact encodings appear in the stock image.
 #
 # One rewrite of 0x1E16384..0x1E163E5 (98 bytes, same length). Built by work/rumble/build_mix.py.
-# 1) 0x1E16388 "if (r0 == 0) {" then 2, else 2 (30e80060) becomes then 1, else 2 (30e80020), and 0x1E1638C "r0 = 0"
-#    is dropped: the branch runs only when r0 is 0, so "b[r14+56] = r0" still stores 0.
-# 2) 0x1E1638E..0x1E163BD move up 2 bytes unchanged (their only branch, "if (r0 == 0) goto 2", is relative).
-# 3) New at 0x1E163BC: "r3 = smax(r3, r4)" (34e43134). r3 = b[57], or 0 once its timer has run out; r4 = b[56],
-#    already cleared above when its timer ran out. Both are 0..255, so the signed max is the byte max. r3 feeds
-#    only the pin 18 duty (0x1E163EE onward); r4 feeds only the packet duty.
-# 4) 0x1E163BE..0x1E163E3 move down 2 bytes. The two branches out of the block keep target 0x1E163EE:
-#    "if (r4 == 0) goto 44" (0456) becomes "goto 42" (0455), "if ((r5 & 0xFF) == 0) goto 14" (60ffff500700)
-#    becomes "goto 12" (60ffff500600). "if (r6 > 24) goto 14" stays, its target moved with it.
-# 5) 0x1E163E4 "r5 = r5.b0" is dropped: r5 is 255 on the saturated path and r1/100 with r1 < 25600 on the other,
-#    so it is already a byte. The only branch into 0x1E16384..0x1E163EE from outside is to 0x1E16384 itself.
-16384:50edec0f30e8002052eee803f83f50eded0f50edee0fb0e800a0f83f50edef0f50eee933432052eee93350eee70352300041522650eee84334e431348014045550eeea13411b96aa7c3f7d3f06fc07305d24f4e11055412060ffff50060051e1ff20
+# Timer 252 block:
+#   0x1E16388 "if (r0 == 0) {" then 2, else 2 (30e80060) becomes then 1, else 2 (30e80020), and "r0 = 0" is dropped:
+#   the then-part runs only when r0 is 0, so "b[r14+56] = r0" still stores 0. Shape then 1, else 2 occurs 15 times
+#   in stock (for example b2e88020 at 0x1E0A70E). This block is the same as in the flashed final build.
+# Timer 254 block, 0x1E16396..0x1E163AB:
+#   "if (r0 != 0) {" then 2, else 1 (b0e80050, the stock bytes at 0x1E13F42): then "r0 += -1; h[r14+254] = r0",
+#   else "b[r14+57] = r0" (52eee903, as at 0x1E16022; r0 is 0 there). Then "r3 = b[r14+57] (u)" (50eee933) runs
+#   after the block, giving b[57] or the 0 just stored, which is what the stock then/else pair put in r3.
+#   The stock else "r3 = 0" is no longer needed.
+# Minimum duty 0x1E163AC..0x1E163B5 and "r4 = b[r14+56] (u)" at 0x1E163B6: unchanged, moved up 4.
+# New at 0x1E163BA: "if (r3 <= r4) {" (93ec0004, the stock bytes at 0x1E49B24; unsigned, values are 0..255),
+#   then "r3 = r4" (4316, as at 0x1E05BBE). r3 then holds max(b[57], b[56]) and feeds only the pin 18 duty
+#   (0x1E163EE onward); r4 still holds b[56] alone for the packet duty.
+# 0x1E163C0 "r1_r0 = 0", then "if (r4 == 0) goto 42" (0455) lands on 0x1E163EE as the stock "goto 44" did.
+# 0x1E163C4..0x1E163DB: stock 0x1E163C2..0x1E163D9 moved down 2; "if (r6 > 24) goto 14" moves with its target.
+# 0x1E163DC "if ((r5 & 0xFF) == 0) goto 12" (60ffff500600) lands on 0x1E163EE as the stock "goto 14" did.
+# 0x1E163E2 "r1 = r2 ^ 0xFF" ends at 0x1E163E6; the stock "r5 = r5.b0" there is dropped: r5 is 255 on the
+#   saturated path and r1/100 with r1 < 25600 on the other, so it is already a byte.
+# The only branch into 0x1E16384..0x1E163EE from outside is to 0x1E16384 itself.
+16384:50edec0f30e8002052eee803f83f50eded0f50edee0fb0e80050f83f50edef0f52eee90350eee93350eee70352300041522650eee84393ec000443168014045550eeea13411b96aa7c3f7d3f06fc07305d24f4e11055412060ffff50060051e1ff20
