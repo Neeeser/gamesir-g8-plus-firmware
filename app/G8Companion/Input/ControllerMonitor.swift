@@ -143,7 +143,7 @@ final class ControllerMonitor {
 
         var now = Set<String>()
         for button in state.buttons {
-            let name = Self.name(of: button)
+            let name = InputNaming.buttonName(aliases: button.aliases, localizedName: button.localizedName)
             let value = Double(button.pressedInput.value)
             if button.pressedInput.isPressed { now.insert(name) }
             if name == "Left Trigger" { leftTrigger = value; leftTriggerAnalyzer.add(value) }
@@ -151,7 +151,7 @@ final class ControllerMonitor {
         }
         var sawLeft = false, sawRight = false
         for pad in state.dpads {
-            let name = Self.name(of: pad)
+            let name = InputNaming.padName(aliases: pad.aliases, localizedName: pad.localizedName)
             let v = pad.xyAxes.value
             let p = SIMD2(Double(v.x), Double(v.y))
             switch name {
@@ -214,13 +214,6 @@ final class ControllerMonitor {
     }
 
     // MARK: - Names
-
-    static func name(of element: any GCPhysicalInputElement) -> String {
-        if element is any GCDirectionPadElement {
-            return InputNaming.padName(aliases: element.aliases, localizedName: element.localizedName)
-        }
-        return InputNaming.buttonName(aliases: element.aliases, localizedName: element.localizedName)
-    }
 
     /// Inputs the controller exposes. Read from the classic profile, which lists every element for every
     /// controller type; the newer live input can come back empty for some devices.
