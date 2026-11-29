@@ -28,6 +28,23 @@ struct ControllerDetails: View {
                 Text("Pick it after each flash. Saved with every log along with Bluetooth or USB, so runs can be compared.")
             }
 
+            Section {
+                Button(check.running ? "Checking…" : "Check the controller's services") { check.start() }
+                    .disabled(check.running)
+                if check.status != "Not started" { Text(check.status).foregroundStyle(.secondary) }
+                ForEach(check.services) { svc in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(svc.id).font(.callout.weight(.semibold))
+                        ForEach(svc.characteristics, id: \.self) { Text($0).font(.caption.monospaced()) }
+                    }
+                }
+                ForEach(Array(check.log.enumerated()), id: \.offset) { _, line in Text(line).font(.caption.monospaced()) }
+            } header: {
+                Text("Bluetooth LE services")
+            } footer: {
+                Text("Shows whether this device can reach the controller's update and settings services. In Xbox mode the controller may not show this side; try Android mode (Home + A, yellow light). It only reads; nothing is sent to the controller.")
+            }
+
             Section("Connected") {
                 NoControllerNote()
                 if monitor.controllers.count > 1 {
@@ -66,23 +83,6 @@ struct ControllerDetails: View {
                     if places.isEmpty { Text("This controller reports no rumble motors to the system.").foregroundStyle(.secondary) }
                 } header: {
                     Text("Rumble")
-                }
-
-                Section {
-                    Button(check.running ? "Checking…" : "Check the controller's services") { check.start() }
-                        .disabled(check.running)
-                    if check.status != "Not started" { Text(check.status).foregroundStyle(.secondary) }
-                    ForEach(check.services) { svc in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(svc.id).font(.callout.weight(.semibold))
-                            ForEach(svc.characteristics, id: \.self) { Text($0).font(.caption.monospaced()) }
-                        }
-                    }
-                    ForEach(Array(check.log.enumerated()), id: \.offset) { _, line in Text(line).font(.caption.monospaced()) }
-                } header: {
-                    Text("Bluetooth LE services")
-                } footer: {
-                    Text("Shows whether this device can reach the controller's update and settings services. It only reads; nothing is sent to the controller.")
                 }
 
                 Section("Rumble positions the system reports") {
