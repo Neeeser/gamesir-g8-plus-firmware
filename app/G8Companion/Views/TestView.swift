@@ -163,8 +163,8 @@ struct StatusBar: View {
 
     private var subtitle: String {
         guard let c = monitor.current else { return "Pair it in Bluetooth settings or plug it in" }
-        let fw = model.firmware.isEmpty ? "firmware not set" : "firmware \(model.firmware)"
-        return "\(c.productCategory), \(fw)"
+        let fw = model.firmware.isEmpty ? "build not set" : model.firmware
+        return "\(Connection.of(name: c.vendorName ?? "")), \(fw)"
     }
 }
 

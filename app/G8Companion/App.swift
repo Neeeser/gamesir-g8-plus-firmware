@@ -87,7 +87,9 @@ final class AppModel {
     }
 
     func newLog(_ kind: RunLog.Kind, _ title: String) -> RunLog {
-        RunLog(kind: kind, title: title, firmware: firmware, device: DeviceInfo.model, system: DeviceInfo.system,
+        RunLog(kind: kind, title: title, firmware: firmware,
+               connection: monitor.current.map { Connection.of(name: $0.vendorName ?? "") },
+               device: DeviceInfo.model, system: DeviceInfo.system,
                controller: monitor.current.map { monitor.info($0) })
     }
 

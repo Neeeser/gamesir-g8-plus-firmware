@@ -13,6 +13,8 @@ struct RunLog: Codable, Identifiable, Equatable {
     var title: String
     /// What the person typed as the firmware on the controller, such as a build name.
     var firmware: String
+    /// Bluetooth or USB, worked out by the app from the controller's name.
+    var connection: String?
     var device: String
     var system: String
     var controller: ControllerInfo?

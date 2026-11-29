@@ -5,6 +5,7 @@ struct ControllerDetails: View {
     @Environment(AppModel.self) private var model
     @Environment(ControllerMonitor.self) private var monitor
     @State private var strength: Float = 0.8
+    @State private var check = ServiceCheck()
     @State private var rumbleMessage: String?
     #if os(iOS) && targetEnvironment(simulator)
     @State private var virtualController: GCVirtualController?
@@ -14,12 +15,17 @@ struct ControllerDetails: View {
         @Bindable var model = model
         Form {
             Section {
-                TextField("Firmware on the controller, such as v12", text: $model.firmware)
-                    .autocorrectionDisabled()
+                Picker("Build", selection: $model.firmware) {
+                    Text("Not set").tag("")
+                    ForEach(Builds.known, id: \.self) { Text($0).tag($0) }
+                    if !model.firmware.isEmpty && !Builds.known.contains(model.firmware) {
+                        Text(model.firmware).tag(model.firmware)
+                    }
+                }
             } header: {
-                Text("Firmware")
+                Text("Firmware on the controller")
             } footer: {
-                Text("Saved with every log, so runs from different builds can be compared.")
+                Text("Pick it after each flash. Saved with every log along with Bluetooth or USB, so runs can be compared.")
             }
 
             Section("Connected") {
@@ -37,6 +43,7 @@ struct ControllerDetails: View {
                     let info = monitor.info(c)
                     LabeledContent("Name", value: info.name)
                     LabeledContent("Type", value: info.category)
+                    LabeledContent("Connection", value: Connection.of(name: info.name))
                     LabeledContent("Buttons shown as", value: Identity(category: info.category, inputs: info.inputNames).glyphs)
                     if let p = info.batteryPercent {
                         LabeledContent("Battery", value: "\(p)%" + (info.batteryState.map { ", \($0)" } ?? ""))
@@ -59,6 +66,23 @@ struct ControllerDetails: View {
                     if places.isEmpty { Text("This controller reports no rumble motors to the system.").foregroundStyle(.secondary) }
                 } header: {
                     Text("Rumble")
+                }
+
+                Section {
+                    Button(check.running ? "Checking…" : "Check the controller's services") { check.start() }
+                        .disabled(check.running)
+                    if check.status != "Not started" { Text(check.status).foregroundStyle(.secondary) }
+                    ForEach(check.services) { svc in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(svc.id).font(.callout.weight(.semibold))
+                            ForEach(svc.characteristics, id: \.self) { Text($0).font(.caption.monospaced()) }
+                        }
+                    }
+                    ForEach(Array(check.log.enumerated()), id: \.offset) { _, line in Text(line).font(.caption.monospaced()) }
+                } header: {
+                    Text("Bluetooth LE services")
+                } footer: {
+                    Text("Shows whether this device can reach the controller's update and settings services. It only reads; nothing is sent to the controller.")
                 }
 
                 Section("Rumble positions the system reports") {
