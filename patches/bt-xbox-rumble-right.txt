@@ -1,0 +1,67 @@
+# Bluetooth Xbox mode (gamepad types 4 and 7): update a rumble motor only when the host sets that motor's enable bit,
+# as a genuine Xbox controller does. Use with bt-xbox-type4.txt and either ID file. NOT tested on hardware.
+#
+# Problem: on an iPhone (iOS 27.2) in Bluetooth Xbox mode, a Right Handle pulse does nothing while Left Handle
+# works. The same motors work over USB, so both motors and their drive code work.
+#
+# Path (read in the disassembly): the HID interrupt channel copies each received packet to RAM 0x6B00+8873
+# (0x1E0E1BE), so b[0x6B00+8881] is the 0xA2 HIDP header and the bytes after it are the report. A tbh on the
+# gamepad type (0x1E0E1D8) sends types 4 and 7 to the Xbox rumble handler 0x1E0C31C. Output report 0x03 in the
+# type 4 HID descriptor (file 0x2D006..0x2D060) is: 4 enable bits, 4 magnitudes 0..100 (left trigger, right
+# trigger, strong, weak), duration, start delay, loop count. The stock handler checks 0xA2 and id 3, never reads
+# the enable byte (b[8883]), and stores all four magnitudes (scaled to 0..255) into the motor bytes every time:
+# left trigger b[0x6B00+73], right trigger b[74], strong (left motor) b[56], weak (right motor) b[57], each
+# with a 625-tick run timer (h[270], h[274], h[252], h[254]). The DualShock 4 handler 0x1E0BEB8 and the wired
+# Xbox 360 handler (0x1E18E5C) write the same b[56] (left) and b[57] (right), and the shared drive loop
+# 0x1E16384 runs both motors from them.
+# A genuine controller leaves a motor alone when its enable bit is clear (bit 0 weak, bit 1 strong, bit 2 right
+# trigger, bit 3 left trigger; xpadneo relies on this and clears the bits of motors that did not change). So a
+# host that sends a report for one motor with the other motor's bit clear and its magnitude 0 turns the other
+# motor off on this firmware. Which reports iOS sends was not captured; this is the cause that fits the code.
+#
+# Fix: rewrite 0x1E0C31C in place (same 168 bytes, 0x1E0C31C..0x1E0C3C3; the only caller is 0x1E0E696 and no
+# branch from outside lands inside it). Same header checks, same 0..100 -> 0..255 scaling (above 100 -> 255),
+# same RAM targets and timers, in the same order, but each motor's block is skipped when its enable bit is 0.
+# DualShock 4, Switch, Android and wired paths do not use this function.
+#
+#   01e0c31c: 7504           [--sp] = {rets, r5, r4}      saves r4, r5 (the stock function was a leaf on r0..r3)
+#   01e0c31e: 40e0006b       r0 = 27392                   0x6B00, state base
+#   01e0c322: c4ffb18d0000   r4 = 36273                   0x6B00 + 8881, received report (0xA2 header first)
+#   01e0c328: 4940           r1 = b[r4+0] (u)
+#   01e0c32a: 91f84844       if (r1 != 162) goto 0x1E0C3BE  not a HIDP DATA|Output packet: return
+#   01e0c32e: 4941           r1 = b[r4+1] (u)
+#   01e0c330: 81f84506       if (r1 != 3) goto 0x1E0C3BE    not report 0x03: return
+#   01e0c334: 4d42           r5 = b[r4+2] (u)             enable bits
+#   01e0c336: 55e80f18       if ((r5 & 8) == 0) goto 0x1E0C358   left trigger
+#   01e0c33a: 4b43           r3 = b[r4+3] (u)
+#   01e0c33c: 7a3f           r2 = 255
+#   01e0c33e: b3ec6480       if (r3 <= 100) {   (3 units; stock opener bytes from 0x1E0C346)
+#   01e0c342: e2e1ff30         r2 = r3 * 0xFF
+#   01e0c346: 5b24             r3 = 100
+#   01e0c348: f4e12023         r2 = r2 / r3 (u)  }
+#   01e0c34c: 52ee0924       b[r0+73] = r2
+#   01e0c350: 42e07102       r2 = 625
+#   01e0c354: 51ed0f20       h[r0+270] = r2
+#   01e0c358: 55e80f10       if ((r5 & 4) == 0) goto 0x1E0C37A   right trigger
+#   01e0c35c: 4b44           r3 = b[r4+4] (u)
+#   01e0c35e..01e0c36a       same clamp and scale
+#   01e0c36e: 52ee0a24       b[r0+74] = r2
+#   01e0c372: 42e07102       r2 = 625
+#   01e0c376: 51ed0321       h[r0+274] = r2
+#   01e0c37a: 55e80f08       if ((r5 & 2) == 0) goto 0x1E0C39C   strong = left motor
+#   01e0c37e: 4b45           r3 = b[r4+5] (u)
+#   01e0c380..01e0c38c       same clamp and scale
+#   01e0c390: 52ee0823       b[r0+56] = r2
+#   01e0c394: 42e07102       r2 = 625
+#   01e0c398: 50ed0d2f       h[r0+252] = r2
+#   01e0c39c: 55e80f00       if ((r5 & 1) == 0) goto 0x1E0C3BE   weak = right motor
+#   01e0c3a0: 4b46           r3 = b[r4+6] (u)
+#   01e0c3a2..01e0c3ae       same clamp and scale
+#   01e0c3b2: 52ee0923       b[r0+57] = r2
+#   01e0c3b6: 42e07102       r2 = 625
+#   01e0c3ba: 50ed0f2f       h[r0+254] = r2
+#   01e0c3be: 5504           {pc, r5, r4} = [sp++]
+#   01e0c3c0: 0000 0000      nop fill up to the next function at 0x1E0C3C4
+# Side effect: a host that sends magnitudes with all enable bits clear no longer moves the motors (a genuine
+# controller ignores such a report too). Built by work/rumble/build_rumble.py.
+c31c:750440e0006bc4ffb18d0000494091f84844494181f845064d4255e80f184b437a3fb3ec6480e2e1ff305b24f4e1202352ee092442e0710251ed0f2055e80f104b447a3fb3ec6480e2e1ff305b24f4e1202352ee0a2442e0710251ed032155e80f084b457a3fb3ec6480e2e1ff305b24f4e1202352ee082342e0710250ed0d2f55e80f004b467a3fb3ec6480e2e1ff305b24f4e1202352ee092342e0710250ed0f2f550400000000

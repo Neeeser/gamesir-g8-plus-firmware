@@ -1,0 +1,29 @@
+# Keep the Bluetooth gamepad type when the controller hands over from USB to Bluetooth, firmware 2.20.
+# NOT tested on hardware.
+# Offsets are plain-image file offsets (runtime address = offset + 0x1E00000).
+#
+# Problem: the main tick 0x1E132F0 (a 200-unit timer, registered at 0x1E09178) counts h[0x6B00+264] up while
+# the controller is enumerated by a USB host (b[0x6B00+130] == 1), Bluetooth is stopped (b[0x6B00+9] == 0),
+# a report has been built (b[0x6B00+660] bit 0) and no PC host or wired mode was picked (b[0x6B00+129] == 0).
+# At 250 (0x1E16138) it turns Bluetooth back on with b[0x6B00+448] = 1 and calls 0x1E002FA. Before that it
+# overwrites the Bluetooth gamepad type b[0x42E0+0]:
+#   0x1E1614A  r1 = 8
+#   0x1E1614C  if (r2 != 7) {          r2 = USB mode b[0x42E0+8]
+#   0x1E16150    r1 = 3 }
+#   0x1E16152  b[r13+0] = r1           r13 = 0x42E0
+# so in every USB mode except 7 (PS3) the controller comes back on Bluetooth as Switch (type 3), paging the
+# host it last used in the old mode. Wired Xbox mode on a Mac reaches this after about 250 ticks. The type then
+# reaches bond slot 0 through the power-on resave (0x1E13E5C) or the connect save (0x1E0BC16), and the next
+# power-on starts in Switch mode (red) instead of Xbox (green).
+#
+# Fix: store a type only in USB mode 7, where stock stores 8, and leave the current type alone in every
+# other mode. Mode 7 behaves exactly as stock. The counter, the handover and everything else in the block run
+# unchanged.
+#
+# 1) 0x1E1614C "if (r2 != 7) {" with one guarded instruction (b2e80700) becomes "if (r2 == 7) {" with two
+#    guarded instructions (32e80740), so the guard now covers 0x1E16150 and the store at 0x1E16152.
+#    The low nibble of the first byte is the register, bit 7 of that byte selects !=, the 7 is the compared
+#    value, and bits 15..14 of the second halfword are the guarded count minus one (same form as
+#    0x1E001AC "if (r1 != 5) {" b1e80540, which guards a 2-byte and a 4-byte instruction).
+# 2) 0x1E16150 "r1 = 3" (4123) becomes "r1 = 8" (4128), so mode 7 still stores type 8.
+1614c:32e807404128
