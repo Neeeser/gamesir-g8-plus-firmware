@@ -20,6 +20,8 @@ struct RunLog: Codable, Identifiable, Equatable {
     var rawTiming: TimingSummary?
     /// Time of each input state in the recording, in milliseconds from the first one, for offline analysis.
     var stateTimesMs: [Double]?
+    /// Stick positions after each state in a timing recording: milliseconds, left x, left y, right x, right y.
+    var stickSamples: [[Double]]?
     var leftStick: StickAnalyzer?
     var rightStick: StickAnalyzer?
     var leftRelease: StickReleaseTracker?

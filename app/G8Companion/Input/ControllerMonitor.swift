@@ -8,6 +8,8 @@ struct Recording {
     var seconds: Double
     var times: [Double] = []
     var latencies: [Double] = []
+    /// Stick positions after each state: time, left x, left y, right x, right y.
+    var sticks: [[Double]] = []
 }
 
 /// Watches game controllers through Apple's GameController framework, which is what games see.
@@ -131,12 +133,6 @@ final class ControllerMonitor {
     private func handle(_ state: any GCDevicePhysicalInputState & GCDevicePhysicalInputStateDiff) {
         let t = state.lastEventTimestamp
         lastInput = Date()
-        if var r = recording {
-            r.times.append(t)
-            r.latencies.append(state.lastEventLatency)
-            recording = r
-            if Date().timeIntervalSince(r.started) >= r.seconds { stopRecording() }
-        }
         recentTimes.append(t)
         recentLatencies.append(state.lastEventLatency)
         while let first = recentTimes.first, t - first > 1 {
@@ -188,6 +184,20 @@ final class ControllerMonitor {
                 rightStick = p; rightAnalyzer.add(x: p.x, y: p.y)
                 rightRelease.add(distance: (p.x * p.x + p.y * p.y).squareRoot(), at: t)
             }
+        }
+        // Also take presses from the classic profile. Over USB on iOS 27.2 the stick clicks did not show up
+        // in the live input states; this shows whether the system reports them at all.
+        if let profile = current?.physicalInputProfile {
+            for name in reported where !now.contains(name) && !name.hasPrefix("Direction Pad") {
+                if profile.buttons[name]?.isPressed == true { now.insert(name) }
+            }
+        }
+        if var r = recording {
+            r.times.append(t)
+            r.latencies.append(state.lastEventLatency)
+            r.sticks.append([t, leftStick.x, leftStick.y, rightStick.x, rightStick.y])
+            recording = r
+            if Date().timeIntervalSince(r.started) >= r.seconds { stopRecording() }
         }
         let wentDown = now.subtracting(pressed)
         if wentDown.count >= 2 {

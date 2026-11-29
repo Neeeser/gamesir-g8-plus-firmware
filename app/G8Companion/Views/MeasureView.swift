@@ -143,7 +143,10 @@ struct MeasureView: View {
         var log = model.newLog(.timing, "Time between updates")
         log.timing = t
         log.rawTiming = rawSummary
-        if let times = monitor.lastRecording?.times, let first = times.first { log.stateTimesMs = times.map { ($0 - first) * 1000 } }
+        if let times = monitor.lastRecording?.times, let first = times.first {
+            log.stateTimesMs = times.map { ($0 - first) * 1000 }
+            log.stickSamples = monitor.lastRecording?.sticks.map { [($0[0] - first) * 1000] + $0[1...] }
+        }
         model.save(log)
     }
 }
