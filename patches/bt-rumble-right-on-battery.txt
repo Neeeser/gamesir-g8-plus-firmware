@@ -1,0 +1,19 @@
+# Keep the IO supply (VDDIO) at the USB-power level on battery, firmware 2.20. Test build for the silent
+# right rumble motor. NOT tested on hardware.
+# Offsets are plain-image file offsets (runtime address = offset + 0x1E00000).
+#
+# Why: the right motor is driven by the chip's own PWM output (MCPWM timer 1, pin 18, call at 0x1E16468) and
+# on hardware it runs only when USB power (VBUS) is present. No motor code checks VBUS except the minimum duty
+# choice at 0x1E163B0 (80 on battery, 70 on VBUS). The main loop does change the IO supply when VBUS comes and
+# goes (0x1E134E0..0x1E13536): on battery it sets VDDIO level 4 and logs "SET_VDDIO=3.2V", on VBUS it sets
+# level 7 and logs "SET_VDDIO=3.6V". The PWM pin swings between 0 and VDDIO, so a weaker high level on battery
+# is the only firmware difference found on the right motor's path. Whether it is the cause is a guess that
+# this build tests.
+#
+# 1) 0x1E13508 "r0 = 4" (4024) becomes "r0 = 7" (4027). The battery branch calls 0x1E05B92(7), which writes
+#    PMU register 5 bits 0..2 through ROM 0x20000E2, the same value the VBUS branch writes at 0x1E13528.
+#    The flag b[632] and the state compare at 0x1E13538 are unchanged, so battery detection still works.
+13508:4027
+# 2) 0x1E1350E "r0 = 14460" (40e07c38) becomes "r0 = 14421" (40e05538), so the log line names the level set:
+#    r11 + 14421 is the "SET_VDDIO=3.6V" string (file 0x26335).
+1350e:40e05538
