@@ -15,6 +15,8 @@ enum InputNaming {
     /// Name for a button or trigger.
     static func buttonName(aliases: Set<String>, localizedName: String?) -> String {
         if let known = aliases.first(where: { InputName.known.contains($0) }) { return known }
+        // A button named only after its stick is that stick's click (seen over USB).
+        for stick in ["Left Thumbstick", "Right Thumbstick"] where aliases.contains(stick) { return stick + " Button" }
         return localizedName ?? aliases.sorted().first ?? "?"
     }
 }

@@ -128,6 +128,12 @@ final class InputNamingTests: XCTestCase {
         XCTAssertEqual(InputNaming.padName(aliases: ["Direction Pad"], localizedName: nil), "Direction Pad")
     }
 
+    // Over USB on iOS 27.2 the click arrived as a button named only after its stick.
+    func testButtonNamedAfterAStickIsItsClick() {
+        XCTAssertEqual(InputNaming.buttonName(aliases: ["Left Thumbstick"], localizedName: nil), "Left Thumbstick Button")
+        XCTAssertEqual(InputNaming.buttonName(aliases: ["Right Thumbstick"], localizedName: nil), "Right Thumbstick Button")
+    }
+
     func testStickButtonIsTheClick() {
         XCTAssertEqual(InputNaming.buttonName(aliases: ["Left Thumbstick", "Left Thumbstick Button"], localizedName: nil), "Left Thumbstick Button")
         XCTAssertEqual(InputNaming.buttonName(aliases: ["Button A"], localizedName: "A"), "Button A")
