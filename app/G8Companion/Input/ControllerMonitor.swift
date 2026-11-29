@@ -200,7 +200,9 @@ final class ControllerMonitor {
             if Date().timeIntervalSince(r.started) >= r.seconds { stopRecording() }
         }
         let wentDown = now.subtracting(pressed)
-        if wentDown.count >= 2 {
+        // Both triggers crossing the press point in one report is normal when they are squeezed together,
+        // so a pair of only the two triggers is not reported as a copied button.
+        if wentDown.count >= 2 && wentDown != ["Left Trigger", "Right Trigger"] {
             pressedTogether.insert(wentDown.sorted().joined(separator: " + "), at: 0)
             if pressedTogether.count > 20 { pressedTogether.removeLast() }
         }
