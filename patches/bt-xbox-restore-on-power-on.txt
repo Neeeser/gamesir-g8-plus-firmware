@@ -1,0 +1,33 @@
+# Bluetooth Xbox mode (gamepad type 4): power-on comes back in Xbox mode after Home + Y.
+# Use with bt-xbox-type4.txt. NOT tested on hardware.
+#
+# Problem: every power-on path takes the gamepad type from bond slot 0, the "last mode" slot of the
+# bond table (syscfg item 36, 11 slots of 32 bytes at RAM 0x6B00 + 5700): boot 0x1E08B94 loads slot 0
+# through 0x1E0652A, the wake path 0x1E14C84 copies slot 0 inline, and the restore 0x1E13E5C then loads
+# slot `type`. Only the bond save 0x1E04394 writes slot 0, and in Bluetooth it runs only from the connect
+# save 0x1E0BC16 once the HID interrupt channel (PSM 19) is configured. On hardware, slot 0 still holds
+# the previous mode after Xbox use, so that save does not land for type 4. Why it does not land is not
+# found in the code; this patch does not depend on it.
+#
+# Fix: when the running Home + Y combo selects type 4, store type 4 in slot 0 right away, the way the
+# stock power-on combos already save the chosen type before they reset (0x1E14642..0x1E1465E).
+#
+# Hook: the combo's `call 0x1E001F0` (mode switch, r0 = 4) at 0x1E1421C now calls new code at 0x1E21AF4.
+1421c:80ea6a6c
+# New code, 68 bytes at file 0x21AF4..0x21B37. It sits in the zero-filled 10 x 100-byte table at file
+# 0x21A1C..0x21E03, the same table that holds bt-xbox-elite-paddles.txt (0x21A40) and
+# bt-xbox-paddles-no-stick-click.txt (0x21A90). The table's only reader, 0x1E5270C, reads bytes 12..15 of
+# each 100-byte record (file 0x21AF0..0x21AF3 and 0x21B54..0x21B57 here), and this code stays between them.
+#   push {rets, r5, r4}; r4 = r0 (4)
+#   call 0x1E001F0: the mode switch runs as before (loads slot 4 and reconnects, or starts pairing)
+#   if the current type b[0x42E0] is not 4 (the switch was refused mid-state): return
+#   if slot 4 is saved (flag b[0x6B00 + 1169 + 4]): call the bond save 0x1E04394(4). The mode switch has
+#     just loaded slot 4's host into the current host, so slot 0 and slot 4 get slot 4's own host and key.
+#   else if slot 0 is saved (flag b[0x6B00 + 1169]): set slot 0's type byte (RAM 0x6B00 + 5703) to 4,
+#     recompute its checksum with 0x1E0434C into slot 0 + 30, and write the 352-byte table to item 36
+#     with syscfg_write 0x1E45EA8. Slot 0 keeps the previous host and key; power-on then finds no slot 4
+#     and starts type 4 pairing (0x1E14BF4) instead of the previous mode. Pairing then saves the real host.
+#   else: nothing is saved yet, so leave the table alone (power-on falls back to type 3 as before).
+#   pop {pc, r5, r4}
+# Built by work/xbox-restore/build_restore.py.
+21af4:75040416beea7af345e0e042584080f8180845e0916f584400444016bfea401404905840004ec5ff44810000dc435016bfea1214d86f4824511642e0600181eab9215504
