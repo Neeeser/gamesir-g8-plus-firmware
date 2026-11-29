@@ -1,0 +1,22 @@
+# Left rumble motor also plays the right motor's value, firmware 2.20. NOT tested on hardware.
+# Offsets are plain-image file offsets (runtime address = offset + 0x1E00000).
+#
+# Why: on battery the right motor gets no power (hardware: it runs only with USB power), so effects sent to it are
+# lost. The edit is in the motor drive loop 0x1E16384, which every mode shares (Bluetooth Xbox, Bluetooth DualShock 4,
+# wired), so it applies in all modes and on any power source. On USB power the right motor still runs with its own
+# value; the left motor then buzzes at max(left, right) instead of left alone.
+# Left motor value = max(b[56], b[57]) after both timers are checked, so a right effect that outlasts the left one
+# still reaches the left motor. The left strength setting b[58] scales it. b[56] and b[57] in RAM are unchanged.
+#
+# One rewrite of 0x1E16384..0x1E163E5 (98 bytes, same length). Built by work/rumble/build_mix.py.
+# 1) 0x1E16388 "if (r0 == 0) {" then 2, else 2 (30e80060) becomes then 1, else 2 (30e80020), and 0x1E1638C "r0 = 0"
+#    is dropped: the branch runs only when r0 is 0, so "b[r14+56] = r0" still stores 0.
+# 2) 0x1E1638E..0x1E163BD move up 2 bytes unchanged (their only branch, "if (r0 == 0) goto 2", is relative).
+# 3) New at 0x1E163BC: "r4 = smax(r4, r3)" (34e44143). r4 = left value b[56], r3 = right value b[57] or 0 when the
+#    right timer has run out. Both are 0..255, so the signed max is the byte max.
+# 4) 0x1E163BE..0x1E163E3 move down 2 bytes. The two branches out of the block keep target 0x1E163EE:
+#    "if (r4 == 0) goto 44" (0456) becomes "goto 42" (0455), "if ((r5 & 0xFF) == 0) goto 14" (60ffff500700)
+#    becomes "goto 12" (60ffff500600). "if (r6 > 24) goto 14" stays, its target moved with it.
+# 5) 0x1E163E4 "r5 = r5.b0" is dropped: r5 is 255 on the saturated path and r1/100 with r1 < 25600 on the other,
+#    so it is already a byte. No other code branches into 0x1E16386..0x1E163EE (checked in the full disassembly).
+16384:50edec0f30e8002052eee803f83f50eded0f50edee0fb0e800a0f83f50edef0f50eee933432052eee93350eee70352300041522650eee84334e441438014045550eeea13411b96aa7c3f7d3f06fc07305d24f4e11055412060ffff50060051e1ff20

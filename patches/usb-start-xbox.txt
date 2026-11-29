@@ -1,0 +1,40 @@
+# Start wired USB in the saved wired mode (green Xbox 360 by default) for every host, firmware 2.20.
+# NOT tested on hardware.
+# Offsets are plain-image file offsets (runtime address = offset + 0x1E00000).
+#
+# Problem: the USB mode b[0x42E0+8] starts at 1 (Switch, red) on every boot: it comes from the RAM data image
+# that startup copies from 0x1E51830 to RAM 0 (0x1E000C0..0x1E0013C), byte 0x55B18 = 01, and no boot code
+# changes it. The saved wired mode (b[0x6B00+63], syscfg item 38, written by the - and + hold through
+# 0x1E06556) is applied only when a USB host looks like a PC, and only from mode 1: a DEVICE_QUALIFIER request
+# (0x1E05098..0x1E050A4, which also sets the PC-host flag b[0x6B00+129] = 1), the Check_Switch_Host_Status
+# timer (0x1E192DC..0x1E192E4) or the Switch command 0x80 0x01 (0x1E18F7E..0x1E18F86). Each picks b[63], or
+# 2 when b[63] is 0. An iPhone triggers none of them and stays in Switch mode.
+#
+# Fix: at boot, right after the config record (item 38) is loaded, do what the PC check does: set the USB mode
+# to b[63], or 2 when b[63] is 0, and, unless that mode is Switch (1), set b[129] = 1. With b[129] set the
+# controller is in the same state as after a Mac's DEVICE_QUALIFIER request in stock firmware: the
+# USB-to-Bluetooth handover (0x1E1611C) and the h[316] button combo (0x1E14E02) stay off, and the USB
+# disconnect check takes its PC branch (0x1E19104). A saved Switch mode keeps stock behavior, PC checks
+# included. The - and + hold does not read b[129] and still cycles 2 -> 1 -> 5 -> 2 from the current mode.
+# A wall charger never enumerates, so b[129] and the USB mode have no effect there.
+#
+# 1) Hook: 0x1E08E80 "b[r10+10] = r0" (52eeaa00, r10 = 0x6B00; b[63] is already loaded at 0x1E08D8E)
+#    becomes "call 0x1E21B58" (80ea6ac6: offset/2 = 0xC66A in bytes 3, 4 and the
+#    low 6 bits of byte 1, as in 0x1E1421C "call 0x1E21AF4" 80ea6a6c). The next instructions set r2 and r0
+#    before using them and keep r1, which the new code does not touch.
+8e80:80ea6ac6
+# 2) New code at 0x1E21B58..0x1E21B79 in the zero table. The table holds ten 100-byte records whose bytes
+#    12..15 (file 0x21A28 + 100*k, k = 0..9) are read by 0x1E5270C, so the code sits in the gap between the
+#    fields at 0x21B54 and 0x21BB8, after bt-xbox-restore-on-power-on's code (0x21AF4..0x21B37) and below
+#    0x21D00. The block has no relative branches; it is reached only through the hook.
+#    0x1E21B58 52eeaa00      b[r10+10] = r0          the instruction the hook replaced
+#    0x1E21B5C 50eeaf03      r0 = b[r10+63]          saved wired mode
+#    0x1E21B60 30e80000      if (r0 == 0) {          one guarded instruction
+#    0x1E21B64 4022            r0 = 2 }              default Xbox, as the PC checks do
+#    0x1E21B66 c2ffe0420000  r2 = 17120             0x42E0
+#    0x1E21B6C a848          b[r2+8] = r0            USB mode
+#    0x1E21B6E b0e80140      if (r0 != 1) {          two guarded instructions
+#    0x1E21B72 4021            r0 = 1
+#    0x1E21B74 52eea108        b[r10+129] = r0 }     PC-host flag
+#    0x1E21B78 8000          rts
+21b58:52eeaa0050eeaf0330e800004022c2ffe0420000a848b0e80140402152eea1088000
