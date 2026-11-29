@@ -71,10 +71,11 @@ extension ServiceCheck: CBCentralManagerDelegate, CBPeripheralDelegate {
             // A controller already connected to this device does not advertise, so ask the system for it first.
             let known = c.retrieveConnectedPeripherals(withServices: [Self.update, Self.vendor, Self.deviceInfo, CBUUID(string: "1812")])
             note("Connected devices with a matching service: \(known.map { $0.name ?? "?" }.joined(separator: ", "))")
-            if let p = known.first(where: { isController($0.name) }) ?? known.first {
+            // Only a GameSir device counts: other connected devices (a Mac, headphones) can share these services.
+            if let p = known.first(where: { isController($0.name) }) {
                 connect(p, how: "already connected")
             } else {
-                status = "Scanning"
+                status = "Scanning for a GameSir device"
                 c.scanForPeripherals(withServices: nil)
             }
         }

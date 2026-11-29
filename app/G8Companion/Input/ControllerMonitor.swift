@@ -224,6 +224,8 @@ final class ControllerMonitor {
             if InputName.known.contains(key) || !(key.contains("Thumbstick") || key.contains("Direction Pad")) { names.insert(key) }
         }
         if profile.dpads[GCInputDirectionPad] != nil { names.formUnion(InputName.dpad) }
+        // As an Elite controller the G8 Plus reports four paddles, but it has two rear buttons, sent as Paddle 1 and 2.
+        names.subtract(["Paddle 3", "Paddle 4"])
         let ordered = InputName.ordered.filter { names.contains($0) }
         return ordered + names.subtracting(InputName.known).sorted()
     }
