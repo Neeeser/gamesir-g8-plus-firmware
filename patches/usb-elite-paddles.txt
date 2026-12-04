@@ -1,5 +1,8 @@
 # Wired USB Switch slot (mode 1, red light) becomes an Xbox Elite Series 2 HID controller with both rear paddles,
-# firmware 2.20. Tested on iPhone (iOS 27.2): shows as an Xbox controller and reports both rear paddles.
+# firmware 2.20. Does NOT work on Apple devices; kept for reference. On iPhone (iOS 27.2) and Mac (macOS 27.2) the
+# system lists it as an Xbox controller with both paddles but delivers no input: Apple's XboxOneHIDServicePlugin
+# declines any device whose Transport property is "USB" (real Xbox controllers use GIP over USB, handled by
+# XboxGamepad.dext), so nothing parses the reports. Raw HID reads on the Mac show every input, paddles included.
 # Offsets are plain-image file offsets (runtime address = offset + 0x1E00000).
 # Needs bt-xbox-type4 and bt-xbox-elite-paddles in the same build: this mode sends the Bluetooth type 4 report
 # that those two patches produce, and serves their 306-byte HID report descriptor (file 0x2CF41).
