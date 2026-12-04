@@ -1,0 +1,80 @@
+# Wired USB Switch slot (mode 1, red light) becomes an Xbox Elite Series 2 HID controller with both rear paddles,
+# firmware 2.20. NOT tested on hardware.
+# Offsets are plain-image file offsets (runtime address = offset + 0x1E00000).
+# Needs bt-xbox-type4 and bt-xbox-elite-paddles in the same build: this mode sends the Bluetooth type 4 report
+# that those two patches produce, and serves their 306-byte HID report descriptor (file 0x2CF41).
+#
+# What the host sees in mode 1 after this patch: VID 0x045E PID 0x0B05, one HID interface (class 3/0/0) with
+# interrupt IN 0x84 and OUT 0x03, 64-byte packets, 8 ms interval (the stock Switch interface block at 0x24B20),
+# report descriptor 306 bytes. Input report 1 is 39 bytes (id + 38), with the paddles in report index 17
+# (bit 0 = right paddle P1, bit 1 = left paddle P3 per bt-xbox-elite-paddles). The Guide button goes out as
+# report 2 (2 bytes), as on Bluetooth.
+# Wired Xbox 360 (mode 2, green) and wired DS4 (mode 5, blue) are unchanged; the - and + hold still cycles
+# 2 -> 1 -> 5 -> 2. Rumble is not supported in this mode: output reports are read and dropped.
+#
+# 1) Device descriptor of mode 1 (18 bytes at 0x23595, the default case of the tbh at 0x1E054FC):
+#    idVendor/idProduct 7e 05 09 20 (057e:2009, Switch Pro) -> 5e 04 05 0b (045e:0b05, Xbox Elite Series 2).
+2359d:5e04050b
+# 2) Report descriptor for interface 0 in mode 1. The GET_DESCRIPTOR(0x22) handler (0x1E0118E) loads
+#    r0 = 0x1E2B4B6 and, for mode 1 (the default of the tbh at 0x1E011C0) and mode 2, takes the pointer from
+#    0x1E011CE "r2 = r0 + 2938" (02e17a0b) = 0x1E2C030, the 203-byte Switch descriptor. Change the constant to
+#    6795 (0x1A8B) so r2 = 0x1E2CF41, the type 4 descriptor: 12e18b0a, the same form as stock 0x1E01404
+#    "r2 = r0 + 4484" (12e18401; constant bits 13..12 in the high nibble of byte 1). Mode 2 shares this
+#    instruction, but its interfaces are vendor class FF, so no host asks it for a report descriptor.
+11ce:12e18b0a
+# 3) Report descriptor length. 0x1E00406(interface) returns it for three users: the GET_DESCRIPTOR(0x22) reply
+#    (0x1E01198), the HID descriptor reply (0x1E01382) and the wDescriptorLength written into the
+#    configuration descriptor (0x1E0166E). For interface 0 it returns table 0x1E22980[mode - 2] for modes 2..7
+#    and 203 otherwise ("r0 = 203" 702b at 0x1E0041A, short form with an 8-bit constant, so 306 does not fit).
+#    Hook: 0x1E00418..0x1E0041B "r2 = r1.b0 (u); r0 = 203" (1217 702b) becomes "goto 0x1E21D00" (c1ea720c,
+#    same form as stock 0x1E045AA c1ea9f5b; offset/2 in the low 6 bits of byte 1 and bytes 3..4). 0x1E00418 is
+#    not inside an if-block (0x1E00410 is a plain conditional branch).
+418:c1ea720c
+#    New code at 0x1E21D00..0x1E21D09:
+#    0x1E21D00 1217          r2 = r1.b0 (u)       the replaced instruction (stock 0x1E00418)
+#    0x1E21D02 40e03201      r0 = 306             form of stock 0x1E00444 "r0 = 507" (40e0fb01)
+#    0x1E21D06 feea89f3      goto 0x1E0041C       back to the stock "if (r2 < 6) { table lookup; rts }" then
+#                                                 "rts": modes 2..7 still read the table, mode 1 returns 306.
+#                                                 Form of stock 0x1E3092E "goto 0x1E101BC" (feea45fc).
+21d00:121740e03201feea89f3
+# 4) Input reports. Mode 1's IN function 0x1E03E76 (Switch handshake and 0x30 reports) is called from two places
+#    only: the IN-complete callback 0x1E18D18 (tbb at 0x1E18D3C, entry for mode 1 at 0x1E18D4E) and the
+#    first-report event (tbh at 0x1E04696, mode 1 entry at 0x1E04876). Both pass r0 = 0. Point both calls at a
+#    new function, built like the stock DS4 IN function 0x1E03816 (build, then tail-jump to the send function):
+#    0x1E18D50 bfea9158 "call 0x1E03E76" -> 80eadc47 "call 0x1E21D0C"
+#    0x1E04878 bfeafdfa "call 0x1E03E76" -> 80ea48ea "call 0x1E21D0C"
+18d50:80eadc47
+4878:80ea48ea
+#    New function at 0x1E21D0C..0x1E21D41 (no branches inside):
+#    0x1E21D0C 7404          [--sp] = {rets, r4}          stock 0x1E02444
+#    0x1E21D0E bfeafd7b      call 0x1E1150C               Xbox type 4 builder: writes 0xA1, id, data at
+#                                                         0x6B00+7805 and the Bluetooth length (1 + id + data)
+#                                                         in b[0x6B00+22]: 40 for report 1, 3 for report 2
+#    0x1E21D12 c2ff006b0000  r2 = 27392 (0x6B00)          stock 0x1E18D24
+#    0x1E21D18 4121          r1 = 1                       stock 0x1E18D20
+#    0x1E21D1A 52ee2118      b[r2+129] = r1               PC-host flag, as stock 0x1E0401E sets it once the
+#                                                         Switch handshake finishes; form of stock 0x1E18D2A
+#                                                         "b[r2+135] = r1" (52ee2718)
+#    0x1E21D1E 52ee2218      b[r2+130] = r1               USB-active flag, as stock 0x1E03E80 / 0x1E03822
+#    0x1E21D22 50ee2641      r4 = b[r2+22] (u)            form of stock 0x1E18D2E "r1 = b[r2+132]" (50ee2418)
+#    0x1E21D26 fc3f          r4 += -1                     drop the 0xA1 Bluetooth header; stock 0x1E092E4
+#    0x1E21D28 11e17e2e      r1 = r2 + 7806               report id byte; form of stock 0x1E115EC (11e17f2e)
+#    0x1E21D2C c0ff80460000  r0 = 18048 (0x4680)          USB IN buffer 0x42E0+928; form of stock 0x1E18D1A
+#    0x1E21D32 4216          r2 = r4                      stock 0x1E18DA4
+#    0x1E21D34 97ea3885      call 0x21127A8               memcpy(r0 = dest, r1 = source, r2 = length), as
+#                                                         stock 0x1E015FA (98ead588)
+#    0x1E21D38 4020          r0 = 0                       both callers pass 0
+#    0x1E21D3A 4116          r1 = r4                      length; stock 0x1E18DD8
+#    0x1E21D3C 3404          {rets, r4} = [sp++]          stock 0x1E0383E
+#    0x1E21D3E ffea8103      goto 0x1E02444               send 0x4680 on IN endpoint 4, length r1; as stock
+#                                                         0x1E03840 (ffea00f6)
+21d0c:7404bfeafd7bc2ff006b0000412152ee211852ee221850ee2641fc3f11e17e2ec0ff80460000421697ea3885402041163404ffea8103
+# 5) Output reports. The OUT callback 0x1E18D8E reads the packet to 0x6B00+3018 and dispatches on the mode with
+#    the tbh at 0x1E18DBC. Mode 1's entry (0x1E18DBE = 0x002F -> 0x1E18E1C) runs the Switch commands: 0x80 0x01
+#    switches the USB mode, 0x01 subcommands, and any other id re-queues an IN report. Point it at 0x1E18FDE
+#    (entry 0x0110, the exit mode 3 already uses), which only marks USB activity (b[824] = 1, h[362] = 0).
+18dbe:1001
+#
+# Code placement: 0x21D00..0x21D41 lies in the zero table 0x21A1C..0x21E03. Its only reader, 0x1E5270C, reads
+# bytes 12..15 of each 100-byte record (file 0x21A28 + 100*k); the nearest are 0x21CE4 and 0x21D48, both outside
+# the new code.
