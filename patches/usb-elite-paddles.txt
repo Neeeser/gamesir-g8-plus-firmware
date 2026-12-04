@@ -1,5 +1,5 @@
 # Wired USB Switch slot (mode 1, red light) becomes an Xbox Elite Series 2 HID controller with both rear paddles,
-# firmware 2.20. NOT tested on hardware.
+# firmware 2.20. Tested on iPhone (iOS 27.2): shows as an Xbox controller and reports both rear paddles.
 # Offsets are plain-image file offsets (runtime address = offset + 0x1E00000).
 # Needs bt-xbox-type4 and bt-xbox-elite-paddles in the same build: this mode sends the Bluetooth type 4 report
 # that those two patches produce, and serves their 306-byte HID report descriptor (file 0x2CF41).
@@ -74,6 +74,15 @@
 #    switches the USB mode, 0x01 subcommands, and any other id re-queues an IN report. Point it at 0x1E18FDE
 #    (entry 0x0110, the exit mode 3 already uses), which only marks USB activity (b[824] = 1, h[362] = 0).
 18dbe:1001
+#
+# 6) Names. The string-descriptor handler picks iManufacturer with the tbb at 0x1E0566A and iProduct with the
+#    tbb at 0x1E05682, both on (mode - 2); mode 1 takes the out-of-range defaults, 0x1E05752 "r1 = r8 + 13695"
+#    (manufacturer, 38 bytes, file 0x25F5F) and 0x1E0577E "r1 = r8 + 6958" (product, 30 bytes, file 0x2450E),
+#    r8 = 0x1E229E0. No other code uses those two offsets. The reply length is the copied descriptor's own
+#    bLength (0x1E057B2), so shorter strings written in place need no code change:
+#    "Nintendo Co., Ltd." -> "Microsoft", "Pro Controller" -> "Xbox Elite".
+25f5f:14034d006900630072006f0073006f0066007400
+2450e:1603580062006f007800200045006c00690074006500
 #
 # Code placement: 0x21D00..0x21D41 lies in the zero table 0x21A1C..0x21E03. Its only reader, 0x1E5270C, reads
 # bytes 12..15 of each 100-byte record (file 0x21A28 + 100*k); the nearest are 0x21CE4 and 0x21D48, both outside
