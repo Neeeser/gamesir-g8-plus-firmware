@@ -84,6 +84,13 @@
 25f5f:14034d006900630072006f0073006f0066007400
 2450e:1603580062006f007800200045006c00690074006500
 #
+# 7) Remote wakeup. Mode 1's configuration header (file 0x222B5, 09 02 29 00 01 01 00 a0 fa) is the only one in the
+#    image with bmAttributes 0xA0 (bus powered, remote wakeup); every other mode's header has 0x80. With remote
+#    wakeup offered, a host may suspend the idle device and wait for it to signal a wake on input. On an iPhone
+#    (iOS 27.2) the first build stopped delivering input in this mode while the same controller kept sending on a
+#    Mac with a report reader open. Clear the bit so hosts treat this mode like the other wired modes.
+222bc:80
+#
 # Code placement: 0x21D00..0x21D41 lies in the zero table 0x21A1C..0x21E03. Its only reader, 0x1E5270C, reads
 # bytes 12..15 of each 100-byte record (file 0x21A28 + 100*k); the nearest are 0x21CE4 and 0x21D48, both outside
 # the new code.
